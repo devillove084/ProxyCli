@@ -1,0 +1,112 @@
+# ProxyCli
+
+用官方 [Mihomo](https://github.com/MetaCubeX/mihomo) 在 macOS 上运行无图形界面的代理。只监听 `127.0.0.1:17890`，支持 HTTP、HTTPS 和 SOCKS，不启用 TUN 或局域网访问。控制 API 使用私有目录里的 Unix socket，不另开 TCP 管理端口。
+
+## 安装
+
+```sh
+git clone https://github.com/devillove084/ProxyCli.git
+cd ProxyCli
+/usr/bin/ruby install.rb
+```
+
+安装器把脚本放到 `~/.config/mihomo`，把用户级 LaunchAgent 放到 `~/Library/LaunchAgents`。它**不会**启动服务、修改系统代理或编辑 `.zshrc`，也不会覆盖内容不同的已有文件。
+
+启动前准备：
+
+| 文件 | 用途 |
+|---|---|
+| `~/.local/bin/mihomo` | 从 [Mihomo 官方发行页](https://github.com/MetaCubeX/mihomo/releases) 下载与 Mac 架构匹配、已获准运行的可执行文件。 |
+| `~/.config/mihomo/subscription.url` | 一行私有 HTTPS 订阅链接，权限 `0600`。不要提交到 Git。 |
+| `~/.config/mihomo/GeoSite.dat` | 从 [MetaCubeX 官方地理库](https://github.com/MetaCubeX/meta-rules-dat) 获取 `geosite.dat`。 |
+| `~/.config/mihomo/Country.mmdb` | 同一官方数据源的 `country.mmdb`。 |
+
+当前刷新脚本适用于有**订阅专用节点 02** 的 Clash 订阅：先取引导配置，再经该验证节点更新**同一个 HTTPS URL**，最后验证一个真正的新加坡节点。验证节点只用于刷新，不作为日常出口。不带这种二次验证流程的订阅不能直接使用这个刷新脚本。
+
+首次生成配置，再加载服务：
+
+```sh
+/usr/bin/ruby "$HOME/.config/mihomo/refresh.rb"
+
+for job in core update select-sg health; do
+  launchctl bootstrap "gui/$(id -u)" \
+    "$HOME/Library/LaunchAgents/local.mihomo.$job.plist"
+done
+```
+
+已有部署不必重复加载。核心在用户**登录后**自启，由 `launchd` 保持运行。
+
+## 使用代理
+
+只给一条命令使用代理：
+
+```sh
+curl --proxy http://127.0.0.1:17890 https://api.github.com/
+```
+
+在 zsh 中按需切换：
+
+```zsh
+source "$HOME/.config/mihomo/proxy.zsh"
+proxy_on
+# 运行需要代理的命令
+proxy_off
+```
+
+Chrome 和使用 macOS 网络设置的应用，可以在**当前使用的网络服务**里将 Web（HTTP）、安全 Web（HTTPS）和 SOCKS 代理设为 `127.0.0.1:17890`。这是 macOS 的系统代理，不是 TUN；不遵循系统代理或环境变量的应用不一定经过 Mihomo。
+
+## 分流与本机例外
+
+规则从上到下优先匹配：
+
+1. 本机 `reject.rules` 中的 `REJECT`，在 GeoIP 查找之前生效。
+2. 本机 `direct.rules` 中的 `DIRECT`，以及内网和国内规则：`GEOSITE,cn,DIRECT`、`GEOIP,CN,DIRECT`。
+3. 保留订阅里的显式分流规则。
+4. `GEOSITE,geolocation-!cn` 走新加坡选择组；剩余未命中流量 `MATCH,DIRECT`。
+
+两个可选规则文件都放在 `~/.config/mihomo`，每行一条，只保存自己的实际规则。以下使用保留测试域名作为例子：
+
+```text
+# reject.rules：拒绝经过 Mihomo 的指定域名
+DOMAIN,telemetry.example.test,REJECT
+```
+
+```text
+# direct.rules：本机需要直连的额外域名
+DOMAIN-SUFFIX,office.example.test,DIRECT
+```
+
+规则会在手动刷新配置时重新合并。`REJECT` 是让请求在本机失败，不会让相同流量改走别的出口，也不替代设备的安全策略。
+
+## 定时任务与手动更新
+
+所有时间均按本机时区：
+
+| 任务 | 时间 | 行为 |
+|---|---|---|
+| 新加坡选线 | 每周一 11:00 | 测试当前分组中的新加坡节点，选择本次测试延迟最低的；全部失败就保留当前选择。 |
+| Mihomo 内核更新 | 每月 1 日 04:00 | 检查官方发行包和 SHA-256；等待 macOS 放行时保留旧内核。允许安装后验证配置和代理连接，失败则回退。 |
+| 核心健康检查 | 每 5 分钟 | 检查进程；发现重启或上次失败时验证本机控制器和代理 HTTPS。 |
+
+**订阅和地理库均不设定时刷新。** 需要时手动执行：
+
+```sh
+/usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" refresh
+/usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" geo
+```
+
+- **订阅**：经节点 02 更新、测通新加坡节点并校验配置后才热加载；失败不覆盖当前工作配置。
+- **GeoSite / GeoIP**：从同一官方发布获取 `geosite.dat` 和 `country.mmdb`，核对大小和 SHA-256，用暂存数据校验现有规则后才替换并重启。内容相同不重启；新数据未通过启动或连通性检查时恢复旧库。
+- **通知**：只报告任务失败、内核等待系统批准或重启后代理不通；成功不提醒。同一健康故障不会反复通知。
+
+## 排查与隐私
+
+```sh
+launchctl print "gui/$(id -u)/local.mihomo.core"
+curl --noproxy '*' --unix-socket "$HOME/.config/mihomo/mihomo.sock" \
+  http://localhost/version
+```
+
+任务输出保存在 `~/.config/mihomo` 下对应的 `*.stdout.log` 和 `*.stderr.log`。如果新版内核仍在等系统批准，按设备的批准流程处理该文件；不要通过关闭保护来安装。
+
+**此仓库只包含可复用脚本和文档。** 订阅地址、节点及密钥、实际 `config.yaml`、本机直连或拒绝列表、运行日志和地理数据库都留在本机，不提交到 GitHub。
