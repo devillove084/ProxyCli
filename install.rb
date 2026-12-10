@@ -29,8 +29,6 @@ runner = ['/usr/bin/ruby', File.join(STATE, 'run-job.rb')]
 jobs = {
   'core' => { 'ProgramArguments' => [CORE, '-d', STATE, '-f', File.join(STATE, 'config.yaml')],
               'RunAtLoad' => true, 'KeepAlive' => true },
-  'refresh' => { 'ProgramArguments' => runner + ['refresh'],
-                 'StartCalendarInterval' => { 'Day' => 1, 'Hour' => 3, 'Minute' => 15 } },
   'update' => { 'ProgramArguments' => runner + ['update'],
                 'StartCalendarInterval' => { 'Day' => 1, 'Hour' => 4, 'Minute' => 0 } },
   'geo' => { 'ProgramArguments' => runner + ['geo'],
@@ -67,6 +65,7 @@ end
 puts 'Scripts and LaunchAgents installed, not loaded.'
 puts "Provide an approved Mihomo binary at #{CORE}, private subscription.url, GeoSite.dat, and Country.mmdb in #{STATE}."
 puts "For first configuration: #{Shellwords.join(['/usr/bin/ruby', File.join(STATE, 'refresh.rb')])}"
+puts "For manual refresh: #{Shellwords.join(['/usr/bin/ruby', File.join(STATE, 'refresh.rb'), '--reload'])}"
 jobs.each_key do |name|
   puts "launchctl bootstrap gui/$(id -u) #{Shellwords.escape(File.join(AGENTS, "local.mihomo.#{name}.plist"))}"
 end
