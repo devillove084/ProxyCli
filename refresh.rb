@@ -131,15 +131,15 @@ def probe_singapore(bin, node)
   end
 end
 
-def local_direct_rules(home)
-  path = File.join(home, 'direct.rules')
+def local_rules(home, filename, target)
+  path = File.join(home, filename)
   return [] unless File.file?(path)
 
   File.readlines(path, chomp: true).map(&:strip).reject { |line| line.empty? || line.start_with?('#') }.map do |line|
     fields = line.split(',').map!(&:strip)
     unless %w[DOMAIN DOMAIN-SUFFIX DOMAIN-KEYWORD IP-CIDR IP-CIDR6].include?(fields[0]) &&
-           !fields[1].to_s.empty? && fields[2] == 'DIRECT' && fields.drop(3).all? { |option| %w[no-resolve src].include?(option) }
-      raise IntakeError, 'direct.rules 只能包含明确的域名或 CIDR 直连规则'
+           !fields[1].to_s.empty? && fields[2] == target && fields.drop(3).all? { |option| %w[no-resolve src].include?(option) }
+      raise IntakeError, "#{filename} 只能包含明确的域名或 CIDR #{target} 规则"
     end
     fields.join(',')
   end
@@ -190,7 +190,7 @@ def cli_config(profile, home, selected: nil)
   groups[index] = group.merge('default-selected' => selected,
                               'proxies' => [selected] + group.fetch('proxies').reject { |entry| entry == selected })
   config['proxy-groups'] = groups
-  local = local_direct_rules(home)
+  local = local_rules(home, 'reject.rules', 'REJECT') + local_rules(home, 'direct.rules', 'DIRECT')
   explicit = Array(config['rules']).reject { |rule| local.include?(rule) || replaced_rule?(rule) }
   config['rules'] = local + DIRECT_RULES + explicit + ["GEOSITE,geolocation-!cn,#{group.fetch('name')}", 'MATCH,DIRECT']
   config
