@@ -21,7 +21,7 @@ FileUtils.mkdir_p(AGENTS)
 abort 'The Mihomo state directory must be private (chmod 700) before installation.' unless (File.stat(STATE).mode & 0o077).zero?
 
 files = {}
-%w[refresh.rb select-sg.rb proxy.zsh].each do |file|
+%w[refresh.rb select-sg.rb update.rb proxy.zsh].each do |file|
   files[File.join(STATE, file)] = [File.binread(File.join(SOURCE, file)), 0o600]
 end
 
@@ -30,6 +30,8 @@ jobs = {
               'RunAtLoad' => true, 'KeepAlive' => true },
   'refresh' => { 'ProgramArguments' => ['/usr/bin/ruby', File.join(STATE, 'refresh.rb'), '--reload'],
                  'StartCalendarInterval' => { 'Day' => 1, 'Hour' => 3, 'Minute' => 15 } },
+  'update' => { 'ProgramArguments' => ['/usr/bin/ruby', File.join(STATE, 'update.rb')],
+                'StartCalendarInterval' => { 'Day' => 1, 'Hour' => 4, 'Minute' => 0 } },
   'select-sg' => { 'ProgramArguments' => ['/usr/bin/ruby', File.join(STATE, 'select-sg.rb')],
                    'StartCalendarInterval' => { 'Hour' => 11, 'Minute' => 0 } }
 }
