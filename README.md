@@ -99,6 +99,33 @@ DOMAIN-SUFFIX,office.example.test,DIRECT
 - **GeoSite / GeoIP**：从同一官方发布获取 `geosite.dat` 和 `country.mmdb`，核对大小和 SHA-256，用暂存数据校验现有规则后才替换并重启。内容相同不重启；新数据未通过启动或连通性检查时恢复旧库。
 - **通知**：只报告任务失败、内核等待系统批准或重启后代理不通；成功不提醒。同一健康故障不会反复通知。
 
+## 手动更新 Mihomo 内核
+
+不用等待每月任务，可以直接运行官方内核更新器：
+
+```sh
+/usr/bin/ruby "$HOME/.config/mihomo/update.rb"
+```
+
+如果已经是最新版，命令会直接退出，不重启代理。如果有新版，更新器会从 MetaCubeX 官方发行页下载与本机架构匹配的包，并校验发布方的 SHA-256。系统已放行的新版会进入配置校验和安装流程。
+
+如果显示「等待 macOS 批准」，当前内核不会被替换。新版暂存在 `~/.config/mihomo/core-updates/<版本>/mihomo`。按设备的批准流程放行提示中的**同一份文件**后，再运行：
+
+```sh
+/usr/bin/ruby "$HOME/.config/mihomo/update.rb" --apply
+```
+
+`--apply` 不会跳过系统执行检查。更新器会用新版校验现有配置，保留旧内核，然后重启 `local.mihomo.core`。版本或 HTTPS 验证失败时会尝试回退。上一个可用的内核文件保存在 `~/.config/mihomo/core-updates/last-good-mihomo`。
+
+更新后可核对运行中的版本和代理连通性：
+
+```sh
+curl -q --noproxy '*' --unix-socket "$HOME/.config/mihomo/mihomo.sock" \
+  http://localhost/version
+curl -q --proxy http://127.0.0.1:17890 --noproxy '' --head --fail \
+  https://api.github.com/
+```
+
 ## 排查与隐私
 
 ```sh
@@ -107,6 +134,6 @@ curl --noproxy '*' --unix-socket "$HOME/.config/mihomo/mihomo.sock" \
   http://localhost/version
 ```
 
-任务输出保存在 `~/.config/mihomo` 下对应的 `*.stdout.log` 和 `*.stderr.log`。如果新版内核仍在等系统批准，按设备的批准流程处理该文件；不要通过关闭保护来安装。
+任务输出保存在 `~/.config/mihomo` 下对应的 `*.stdout.log` 和 `*.stderr.log`；内核自动更新查看 `update.stdout.log` 和 `update.stderr.log`。
 
 **此仓库只包含可复用脚本和文档。** 订阅地址、节点及密钥、实际 `config.yaml`、本机直连或拒绝列表、运行日志和地理数据库都留在本机，不提交到 GitHub。
