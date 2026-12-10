@@ -28,7 +28,7 @@ cd ProxyCli
 ```sh
 /usr/bin/ruby "$HOME/.config/mihomo/refresh.rb"
 
-for job in core update select-sg health; do
+for job in core select-sg health; do
   launchctl bootstrap "gui/$(id -u)" \
     "$HOME/Library/LaunchAgents/local.mihomo.$job.plist"
 done
@@ -85,10 +85,9 @@ DOMAIN-SUFFIX,office.example.test,DIRECT
 | 任务 | 时间 | 行为 |
 |---|---|---|
 | 新加坡选线 | 每周一 11:00 | 测试当前分组中的新加坡节点，选择本次测试延迟最低的；全部失败就保留当前选择。 |
-| Mihomo 内核更新 | 每月 1 日 04:00 | 检查官方发行包和 SHA-256；等待 macOS 放行时保留旧内核。允许安装后验证配置和代理连接，失败则回退。 |
-| 核心健康检查 | 每 5 分钟 | 检查进程；发现重启或上次失败时验证本机控制器和代理 HTTPS。 |
+| 核心健康检查 | 每天 10:00 | 检查进程；发现重启或上次失败时验证本机控制器和代理 HTTPS。 |
 
-**订阅和地理库均不设定时刷新。** 需要时手动执行：
+**订阅、地理库和 Mihomo 内核均不设定时更新。** 订阅与地理库需要时手动执行：
 
 ```sh
 /usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" refresh
@@ -101,7 +100,7 @@ DOMAIN-SUFFIX,office.example.test,DIRECT
 
 ## 手动更新 Mihomo 内核
 
-不用等待每月任务，可以直接运行官方内核更新器：
+内核没有定时更新任务，需要时手动运行官方内核更新器：
 
 ```sh
 /usr/bin/ruby "$HOME/.config/mihomo/update.rb"
@@ -134,6 +133,6 @@ curl --noproxy '*' --unix-socket "$HOME/.config/mihomo/mihomo.sock" \
   http://localhost/version
 ```
 
-任务输出保存在 `~/.config/mihomo` 下对应的 `*.stdout.log` 和 `*.stderr.log`；内核自动更新查看 `update.stdout.log` 和 `update.stderr.log`。
+定时任务输出保存在 `~/.config/mihomo` 下对应的 `*.stdout.log` 和 `*.stderr.log`。手动运行内核更新器时，直接查看当前终端的输出。
 
 **此仓库只包含可复用脚本和文档。** 订阅地址、节点及密钥、实际 `config.yaml`、本机直连或拒绝列表、运行日志和地理数据库都留在本机，不提交到 GitHub。
