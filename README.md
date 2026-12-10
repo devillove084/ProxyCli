@@ -28,10 +28,7 @@ cd ProxyCli
 ```sh
 /usr/bin/ruby "$HOME/.config/mihomo/refresh.rb"
 
-for job in core select-sg health; do
-  launchctl bootstrap "gui/$(id -u)" \
-    "$HOME/Library/LaunchAgents/local.mihomo.$job.plist"
-done
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/local.mihomo.core.plist"
 ```
 
 已有部署不必重复加载。核心在用户**登录后**自启，由 `launchd` 保持运行。
@@ -78,25 +75,22 @@ DOMAIN-SUFFIX,office.example.test,DIRECT
 
 规则会在手动刷新配置时重新合并。`REJECT` 是让请求在本机失败，不会让相同流量改走别的出口，也不替代设备的安全策略。
 
-## 定时任务与手动更新
+## 手动维护
 
-所有时间均按本机时区：
-
-| 任务 | 时间 | 行为 |
-|---|---|---|
-| 新加坡选线 | 每周一 11:00 | 测试当前分组中的新加坡节点，选择本次测试延迟最低的；全部失败就保留当前选择。 |
-| 核心健康检查 | 每天 10:00 | 检查进程；发现重启或上次失败时验证本机控制器和代理 HTTPS。 |
-
-**订阅、地理库和 Mihomo 内核均不设定时更新。** 订阅与地理库需要时手动执行：
+项目不安装定时任务。只有 Mihomo 核心在登录后由 `launchd` 启动并保持运行。订阅、地理库、选线和健康检查按需手动执行：
 
 ```sh
 /usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" refresh
 /usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" geo
+/usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" select-sg
+/usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" health
 ```
 
 - **订阅**：经节点 02 更新、测通新加坡节点并校验配置后才热加载；失败不覆盖当前工作配置。
 - **GeoSite / GeoIP**：从同一官方发布获取 `geosite.dat` 和 `country.mmdb`，核对大小和 SHA-256，用暂存数据校验现有规则后才替换并重启。内容相同不重启；新数据未通过启动或连通性检查时恢复旧库。
-- **通知**：只报告任务失败、内核等待系统批准或重启后代理不通；成功不提醒。同一健康故障不会反复通知。
+- **新加坡选线**：测速并选择本次延迟最低的可用节点；全部失败时保留当前选择。
+- **健康检查**：检查核心进程；发现重启或上次失败时检查本机控制器和代理 HTTPS。
+- **通知**：通过 `run-job.rb` 执行时，只通知失败或内核等待系统批准；成功不提醒，同一健康故障不重复提醒。
 
 ## 手动更新 Mihomo 内核
 
@@ -133,6 +127,6 @@ curl --noproxy '*' --unix-socket "$HOME/.config/mihomo/mihomo.sock" \
   http://localhost/version
 ```
 
-定时任务输出保存在 `~/.config/mihomo` 下对应的 `*.stdout.log` 和 `*.stderr.log`。手动运行内核更新器时，直接查看当前终端的输出。
+核心日志保存在 `~/.config/mihomo/core.stdout.log` 和 `~/.config/mihomo/core.stderr.log`。手动任务的输出直接显示在当前终端。
 
 **此仓库只包含可复用脚本和文档。** 订阅地址、节点及密钥、实际 `config.yaml`、本机直连或拒绝列表、运行日志和地理数据库都留在本机，不提交到 GitHub。

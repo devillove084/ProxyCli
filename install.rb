@@ -26,23 +26,16 @@ files = {}
 end
 
 runner = ['/usr/bin/ruby', File.join(STATE, 'run-job.rb')]
-jobs = {
-  'core' => { 'ProgramArguments' => [CORE, '-d', STATE, '-f', File.join(STATE, 'config.yaml')],
-              'RunAtLoad' => true, 'KeepAlive' => true },
-  'select-sg' => { 'ProgramArguments' => runner + ['select-sg'],
-                   'StartCalendarInterval' => { 'Weekday' => 1, 'Hour' => 11, 'Minute' => 0 } },
-  'health' => { 'ProgramArguments' => runner + ['health'],
-                'StartCalendarInterval' => { 'Hour' => 10, 'Minute' => 0 } }
+label = 'local.mihomo.core'
+data = {
+  'ProgramArguments' => [CORE, '-d', STATE, '-f', File.join(STATE, 'config.yaml')],
+  'RunAtLoad' => true, 'KeepAlive' => true, 'Label' => label, 'Umask' => 0o077,
+  'StandardOutPath' => File.join(STATE, 'core.stdout.log'),
+  'StandardErrorPath' => File.join(STATE, 'core.stderr.log')
 }
-jobs.each do |name, options|
-  label = "local.mihomo.#{name}"
-  data = options.merge('Label' => label, 'Umask' => 0o077,
-                       'StandardOutPath' => File.join(STATE, "#{name}.stdout.log"),
-                       'StandardErrorPath' => File.join(STATE, "#{name}.stderr.log"))
-  xml, diagnostics, result = Open3.capture3('/usr/bin/plutil', '-convert', 'xml1', '-o', '-', '--', '-', stdin_data: JSON.generate(data))
-  abort "Cannot generate #{label}: #{diagnostics.strip}" unless result.success?
-  files[File.join(AGENTS, "#{label}.plist")] = [xml, 0o644]
-end
+xml, diagnostics, result = Open3.capture3('/usr/bin/plutil', '-convert', 'xml1', '-o', '-', '--', '-', stdin_data: JSON.generate(data))
+abort "Cannot generate #{label}: #{diagnostics.strip}" unless result.success?
+files[File.join(AGENTS, "#{label}.plist")] = [xml, 0o644]
 
 files.each do |path, (content, _)|
   next unless File.exist?(path) || File.symlink?(path)
@@ -65,6 +58,6 @@ puts "For first configuration: #{Shellwords.join(['/usr/bin/ruby', File.join(STA
 puts "For manual refresh: #{Shellwords.join(['/usr/bin/ruby', File.join(STATE, 'refresh.rb'), '--reload'])}"
 puts "For manual Geo update: #{Shellwords.join(runner + ['geo'])}"
 puts "For manual core update: #{Shellwords.join(['/usr/bin/ruby', File.join(STATE, 'update.rb')])}"
-jobs.each_key do |name|
-  puts "launchctl bootstrap gui/$(id -u) #{Shellwords.escape(File.join(AGENTS, "local.mihomo.#{name}.plist"))}"
-end
+puts "For manual Singapore selection: #{Shellwords.join(runner + ['select-sg'])}"
+puts "For manual health check: #{Shellwords.join(runner + ['health'])}"
+puts "launchctl bootstrap gui/$(id -u) #{Shellwords.escape(File.join(AGENTS, "#{label}.plist"))}"
