@@ -5,3 +5,5 @@
 !/select-sg.rb
 !/proxy.zsh
 !/update.rb
+!/geo-update.rb
+!/run-job.rb

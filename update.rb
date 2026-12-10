@@ -15,6 +15,7 @@ class MihomoUpdate
   ASSETS = 'https://github.com/MetaCubeX/mihomo/releases/download/'
   PROXY = ['--proxy', 'http://127.0.0.1:17890', '--noproxy', ''].freeze
   TAG = /\Av\d+\.\d+\.\d+\z/
+  APPROVAL_REQUIRED = 3
 
   def initialize(home, executable)
     @home = home
@@ -31,16 +32,17 @@ class MihomoUpdate
       raise UpdateError, '官方发布标签无效' unless latest.match?(TAG)
       if Gem::Version.new(latest.delete_prefix('v')) <= Gem::Version.new(current.delete_prefix('v'))
         puts "官方内核无需更新：当前 #{current}，上游 #{latest}。"
-        return
+        return 0
       end
       candidate = stage(release)
       unless apply || command('/usr/sbin/spctl', '--assess', '--type', 'execute', candidate).last.success?
-        puts "已下载并校验 #{latest}，等待 macOS 批准：#{candidate}"
+        puts "已下载并校验 #{latest}，等待 macOS 批准：core-updates/#{latest}/mihomo"
         puts '现有内核不变。批准该文件后，可运行 update.rb --apply。'
-        return
+        return APPROVAL_REQUIRED
       end
       promote(candidate, current, latest)
     end
+    0
   end
 
   def stage(release)
@@ -181,7 +183,7 @@ if $PROGRAM_NAME == __FILE__
   File.umask(0o077)
   begin
     raise UpdateError, '用法：update.rb [--apply]' unless ARGV.empty? || ARGV == ['--apply']
-    MihomoUpdate.new(File.dirname(File.realpath(__FILE__)), File.expand_path('~/.local/bin/mihomo')).run(apply: !ARGV.empty?)
+    exit MihomoUpdate.new(File.dirname(File.realpath(__FILE__)), File.expand_path('~/.local/bin/mihomo')).run(apply: !ARGV.empty?)
   rescue UpdateError => e
     warn e.message
     exit 1

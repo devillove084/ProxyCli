@@ -21,19 +21,23 @@ FileUtils.mkdir_p(AGENTS)
 abort 'The Mihomo state directory must be private (chmod 700) before installation.' unless (File.stat(STATE).mode & 0o077).zero?
 
 files = {}
-%w[refresh.rb select-sg.rb update.rb proxy.zsh].each do |file|
+%w[refresh.rb select-sg.rb update.rb geo-update.rb run-job.rb proxy.zsh].each do |file|
   files[File.join(STATE, file)] = [File.binread(File.join(SOURCE, file)), 0o600]
 end
 
+runner = ['/usr/bin/ruby', File.join(STATE, 'run-job.rb')]
 jobs = {
   'core' => { 'ProgramArguments' => [CORE, '-d', STATE, '-f', File.join(STATE, 'config.yaml')],
               'RunAtLoad' => true, 'KeepAlive' => true },
-  'refresh' => { 'ProgramArguments' => ['/usr/bin/ruby', File.join(STATE, 'refresh.rb'), '--reload'],
+  'refresh' => { 'ProgramArguments' => runner + ['refresh'],
                  'StartCalendarInterval' => { 'Day' => 1, 'Hour' => 3, 'Minute' => 15 } },
-  'update' => { 'ProgramArguments' => ['/usr/bin/ruby', File.join(STATE, 'update.rb')],
+  'update' => { 'ProgramArguments' => runner + ['update'],
                 'StartCalendarInterval' => { 'Day' => 1, 'Hour' => 4, 'Minute' => 0 } },
-  'select-sg' => { 'ProgramArguments' => ['/usr/bin/ruby', File.join(STATE, 'select-sg.rb')],
-                   'StartCalendarInterval' => { 'Hour' => 11, 'Minute' => 0 } }
+  'geo' => { 'ProgramArguments' => runner + ['geo'],
+             'StartCalendarInterval' => { 'Day' => 1, 'Hour' => 5, 'Minute' => 0 } },
+  'select-sg' => { 'ProgramArguments' => runner + ['select-sg'],
+                   'StartCalendarInterval' => { 'Hour' => 11, 'Minute' => 0 } },
+  'health' => { 'ProgramArguments' => runner + ['health'], 'StartInterval' => 300 }
 }
 jobs.each do |name, options|
   label = "local.mihomo.#{name}"
