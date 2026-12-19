@@ -8,3 +8,11 @@
 !/geo-update.rb
 !/run-job.rb
 !/README.md
+!/system-pac/
+/system-pac/*
+!/system-pac/domains.json
+!/system-pac/manage.py
+!/system-pac/reconnect.swift
+!/system-pac/serve.py
+!/system-pac/test_pac.py
+!/system-pac/README.md
