@@ -46,6 +46,20 @@ class Tests(unittest.TestCase):
         """ % json.dumps(serve.domains())
         subprocess.run(["node", "-"], input=script, text=True, check=True)
 
+    def test_login_callback_stays_local(self):
+        raw = b'function FindProxyForURL(url, host) { return "SOCKS localhost:1234"; }'
+        script = serve.compose(raw).decode() + """
+        const assert = require('assert');
+        const route = host => FindProxyForURL('http://' + host + ':1455/auth/callback', host);
+        for (const host of ['localhost', 'LOCALHOST.', '127.0.0.1', '::1', '[::1]']) {
+            assert.equal(route(host), 'DIRECT');
+        }
+        for (const host of ['localhost.example.test', '127.0.0.1.example.test', 'office']) {
+            assert.equal(route(host), 'SOCKS localhost:1234');
+        }
+        """
+        subprocess.run(["node", "-"], input=script, text=True, check=True)
+
     def test_syntax(self):
         validator = str(self.base / "validator")
         subprocess.run(["/usr/bin/swiftc", str(m.SOURCE / "reconnect.swift"), "-o", validator], check=True)

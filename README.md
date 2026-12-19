@@ -41,7 +41,7 @@ launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/local.mihomo.core
 curl --proxy http://127.0.0.1:17890 https://api.github.com/
 ```
 
-在 zsh 中按需切换：
+在 zsh 中按需切换。加载脚本和执行 `proxy_on` 时会合并大小写 `NO_PROXY` 及本机回环地址。可在加载前设置 `PROXYCLI_NO_PROXY`，用逗号分隔额外的直连地址。`proxy_off` 只关闭代理，不删除直连例外。
 
 ```zsh
 source "$HOME/.config/mihomo/proxy.zsh"
@@ -63,9 +63,10 @@ Chrome 和使用 macOS 网络设置的应用，可以在**当前使用的网络�
 规则从上到下优先匹配：
 
 1. 本机 `reject.rules` 中的 `REJECT`，在 GeoIP 查找之前生效。
-2. 本机 `direct.rules` 中的 `DIRECT`，以及内网和国内规则：`GEOSITE,cn,DIRECT`、`GEOIP,CN,DIRECT`。
-3. 保留订阅里的显式分流规则。
-4. `GEOSITE,geolocation-!cn` 走新加坡选择组；剩余未命中流量 `MATCH,DIRECT`。
+2. 本机 `direct.rules` 中的 `DIRECT`。
+3. 已安装 system-pac 时，优先匹配列表内域名及其子域名的订阅 `DOMAIN`、`DOMAIN-SUFFIX` 规则；未指定策略的走新加坡选择组，避免国内 CDN 地址导致误直连。
+4. 内网和国内规则：`GEOSITE,cn,DIRECT`、`GEOIP,CN,DIRECT`，再匹配其余订阅规则。
+5. `GEOSITE,geolocation-!cn` 走新加坡选择组；剩余未命中流量 `MATCH,DIRECT`。
 
 两个可选规则文件都放在 `~/.config/mihomo`，每行一条，只保存自己的实际规则。以下使用保留测试域名作为例子：
 

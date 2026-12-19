@@ -166,6 +166,24 @@ def replaced_rule?(rule)
   end
 end
 
+def routed_rules(home, explicit, group)
+  path = File.expand_path('../system-proxy-pac/domains.json', home)
+  return DIRECT_RULES + explicit unless File.file?(path)
+
+  domains = JSON.parse(File.read(path))
+  unless domains.is_a?(Array) && !domains.empty? && domains.all? { |d| d.is_a?(String) && d.match?(/\A[a-z0-9-]+(?:\.[a-z0-9-]+)+\z/) }
+    raise IntakeError, 'system-pac 域名列表无效；现有配置未改动'
+  end
+
+  # A domestic CDN address must not turn a PAC-selected host into GEOIP,CN,DIRECT.
+  # Move only rules confined to these suffixes, preserving subdomain policies and rejects.
+  scoped = /\ADOMAIN(?:-SUFFIX)?,(?:[^,]*\.)?#{Regexp.union(domains)},/i
+  priority, rest = explicit.partition { |rule| rule.match?(scoped) }
+  covered = priority.grep(/\ADOMAIN-SUFFIX,/i).map { |rule| rule.split(',', 3)[1].downcase }
+  (domains - covered).each { |domain| priority << "DOMAIN-SUFFIX,#{domain},#{group}" }
+  priority + DIRECT_RULES + rest
+end
+
 def cli_config(profile, home, selected: nil)
   index, nodes = singapore_selection(profile)
   selected ||= nodes.first.fetch('name')
@@ -192,7 +210,8 @@ def cli_config(profile, home, selected: nil)
   config['proxy-groups'] = groups
   local = local_rules(home, 'reject.rules', 'REJECT') + local_rules(home, 'direct.rules', 'DIRECT')
   explicit = Array(config['rules']).reject { |rule| local.include?(rule) || replaced_rule?(rule) }
-  config['rules'] = local + DIRECT_RULES + explicit + ["GEOSITE,geolocation-!cn,#{group.fetch('name')}", 'MATCH,DIRECT']
+  name = group.fetch('name')
+  config['rules'] = local + routed_rules(home, explicit, name) + ["GEOSITE,geolocation-!cn,#{name}", 'MATCH,DIRECT']
   config
 end
 

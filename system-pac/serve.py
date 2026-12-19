@@ -34,6 +34,9 @@ WRAPPER = """
     var domains = %s;
     FindProxyForURL = function (url, host) {
         var name = host.toLowerCase().replace(/\\.$/, "");
+        if (name === "localhost" || name === "127.0.0.1" || name === "::1" || name === "[::1]") {
+            return "DIRECT";
+        }
         for (var i = 0; i < domains.length; i++) {
             var domain = domains[i];
             var suffix = "." + domain;

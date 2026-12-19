@@ -13,7 +13,7 @@
 1. 完成[主文档](../README.md)中的核心安装和首次加载，确认默认的新加坡出口可用。个人的 `direct.rules`、`reject.rules` 和终端例外另行在本机维护。
 2. 确认系统正在使用可信的企业 PAC，手动 HTTP、HTTPS 和 SOCKS 均关闭。首次安装以当前 PAC 为信任起点。不要使用其他机器的 PAC 地址。
 3. 需要 macOS 的 `/usr/bin/python3`、`/usr/bin/swiftc` 和可用的命令行开发工具。使用已登录桌面的普通用户执行。若系统要求管理员授权，在系统对话框中处理。
-4. 查看 [domains.json](domains.json)。列表中的域名及其子域名交给 Mihomo，实际出口由 Mihomo 决定。其他请求按原始 PAC 函数处理。只有遵循系统代理的应用使用这层分流，终端 `proxy_on` 直接使用 Mihomo。
+4. 查看 [domains.json](domains.json)。列表中的域名及其子域名交给 Mihomo，实际出口由 Mihomo 决定。`localhost`、`127.0.0.1` 和 `::1` 始终直连，其他请求按原始 PAC 函数处理。只有遵循系统代理的应用使用这层分流，终端 `proxy_on` 直接使用 Mihomo。
 
 ## 安装和检查
 
@@ -21,8 +21,11 @@
 
 ```sh
 /usr/bin/python3 system-pac/manage.py install
+/usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" refresh
 /usr/bin/python3 system-pac/manage.py check
 ```
+
+安装或卸载模块后，手动刷新一次订阅，让内核同步加入或移除 PAC 域名优先规则。刷新失败不会替换当前内核配置。
 
 安装时识别主网络服务，检查企业 PAC、企业网络客户端的 13659 端口监听、Mihomo 控制 socket、17890 和 17892 端口。已有同名目录或服务时停止，避免覆盖手工安装。安装器在私有目录 `~/.config/system-proxy-pac/` 编译监听程序、保存原始 PAC，并创建两个登录自启服务。
 
