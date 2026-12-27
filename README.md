@@ -82,6 +82,16 @@ DOMAIN-SUFFIX,office.example.test,DIRECT
 
 规则会在手动刷新配置时重新合并。`REJECT` 是让请求在本机失败，不会让相同流量改走别的出口，也不替代设备的安全策略。
 
+### 单独设置节点域名解析
+
+如果系统 DNS 返回的节点入口连不上，可以在 `~/.config/mihomo/node-dns.yaml` 中为该入口指定 DoH。把示例域名换成订阅中节点的 `server` 域名：
+
+```yaml
+edge.example.test: https://223.6.6.6/dns-query
+```
+
+执行下方的 `refresh` 后，新加坡节点探测和正式配置都使用这条解析策略。Mihomo 保留节点域名，按 DNS 缓存有效期更新地址。普通网站的解析和企业 PAC 不变。删除该文件并重新刷新可恢复订阅的 DNS 设置。
+
 ## 手动维护
 
 项目不安装定时任务。只有 Mihomo 核心在登录后由 `launchd` 启动并保持运行。订阅、地理库、选线和健康检查按需手动执行：

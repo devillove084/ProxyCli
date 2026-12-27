@@ -62,6 +62,36 @@ def parse_profile(path)
   profile
 end
 
+def node_dns(home)
+  path = File.join(home, 'node-dns.yaml')
+  return unless File.file?(path)
+
+  policy = YAML.safe_load(File.read(path), aliases: false)
+  valid = policy.is_a?(Hash) && !policy.empty? && policy.all? do |host, urls|
+    next false unless host.is_a?(String) && host.match?(/\A[a-z0-9-]+(?:\.[a-z0-9-]+)+\z/i)
+
+    servers = Array(urls)
+    !servers.empty? && servers.all? do |url|
+      uri = URI.parse(url) if url.is_a?(String)
+      uri.is_a?(URI::HTTPS) && uri.host
+    end
+  end
+  raise IntakeError, 'node-dns.yaml 需要节点域名到 HTTPS DNS 地址的映射' unless valid
+  policy
+rescue Psych::Exception, URI::InvalidURIError
+  raise IntakeError, 'node-dns.yaml 格式无效；现有配置未改动'
+end
+
+def with_node_dns(dns, policy)
+  # Mihomo ignores the per-node policy without a nonempty proxy-server-nameserver.
+  config = { 'nameserver' => ['system'] }.merge(dns || {})
+  config['enable'] = true
+  config['proxy-server-nameserver'] = ['system'] if Array(config['proxy-server-nameserver']).empty?
+  key = 'proxy-server-nameserver-policy'
+  config[key] = (config[key] || {}).merge(policy)
+  config
+end
+
 def fetch_profile(link, output, proxy = nil)
   command = ['/usr/bin/curl', '-q', '--config', '-', '--noproxy', proxy ? '' : '*', '--proto', '=https',
              '--proto-redir', '=https', '--location', '--max-redirs', '3', '--connect-timeout', '6', '--max-time', '12',
@@ -80,14 +110,16 @@ def fetch_profile(link, output, proxy = nil)
   parse_profile(output)
 end
 
-def with_outbound(bin, node)
+def with_outbound(bin, node, policy = nil)
   Dir.mktmpdir('mihomo-provider-probe.') do |dir|
     port = TCPServer.open('127.0.0.1', 0) { |socket| socket.addr[1] }
     cfg = File.join(dir, 'config.yaml')
     log = File.join(dir, 'core.log')
-    File.write(cfg, YAML.dump('mixed-port' => port, 'allow-lan' => false, 'bind-address' => '127.0.0.1',
-                              'mode' => 'rule', 'tun' => {'enable' => false},
-                              'proxies' => [node.merge('name' => 'PROVIDER-PROBE')], 'rules' => ['MATCH,PROVIDER-PROBE']))
+    config = { 'mixed-port' => port, 'allow-lan' => false, 'bind-address' => '127.0.0.1',
+               'mode' => 'rule', 'tun' => {'enable' => false},
+               'proxies' => [node.merge('name' => 'PROVIDER-PROBE')], 'rules' => ['MATCH,PROVIDER-PROBE'] }
+    config['dns'] = with_node_dns(nil, policy) if policy
+    File.write(cfg, YAML.dump(config))
     pid = Process.spawn(mihomo_env, bin, '-d', dir, '-f', cfg, in: File::NULL, out: log, err: [:child, :out])
     reaped = false
     begin
@@ -117,8 +149,8 @@ def with_outbound(bin, node)
   end
 end
 
-def probe_singapore(bin, node)
-  with_outbound(bin, node) do |proxy, log|
+def probe_singapore(bin, node, policy)
+  with_outbound(bin, node, policy) do |proxy, log|
     report = IO.popen(['/usr/bin/curl', '-q', '--proxy', proxy, '--noproxy', '', '--proto', '=https',
                       '--head', '--fail', '--silent', '--max-time', '8', '--output', '/dev/null', '--write-out',
                       '%{http_code} %{time_total}', 'https://api.github.com/'], err: File::NULL, &:read)
@@ -307,8 +339,10 @@ if $PROGRAM_NAME == __FILE__
       real = with_outbound(bin, auth) do |proxy, _log|
         fetch_profile(link, File.join(work, 'regional.yaml'), proxy)
       end
+      policy = node_dns(home)
+      real['dns'] = with_node_dns(real['dns'], policy) if policy
       _, nodes = singapore_selection(real)
-      verified = nodes.find { |node| probe_singapore(bin, node) }
+      verified = nodes.find { |node| probe_singapore(bin, node, policy) }
       raise IntakeError, '新加坡节点未通过实际 HTTPS 测试；现有配置未改动' unless verified
       install_profile(real, bin, home, selected: verified.fetch('name'), reload: reload)
     end
