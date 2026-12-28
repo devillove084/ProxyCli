@@ -5,6 +5,7 @@ require 'yaml'
 require 'socket'
 require 'timeout'
 require 'tmpdir'
+require_relative 'route'
 
 AUTH = /订阅专用节点(?:\s*(\d+))?/
 SINGAPORE = /新加坡|新嘉坡|Singapore|🇸🇬|\bSG\b/i
@@ -23,6 +24,8 @@ DIRECT_RULES = %w[
 ].freeze
 NON_CN = /\A(?:geolocation-!cn|geoip-!cn|non-cn)\z/i
 DOMESTIC_TEST = /(?:GEOSITE,CN|GEOIP,CN(?:,NO-RESOLVE)?)/i
+
+PROBE_URL = 'https://www.gstatic.com/generate_204'
 
 class IntakeError < StandardError; end
 
@@ -94,7 +97,7 @@ end
 
 def fetch_profile(link, output, proxy = nil)
   command = ['/usr/bin/curl', '-q', '--config', '-', '--noproxy', proxy ? '' : '*', '--proto', '=https',
-             '--proto-redir', '=https', '--location', '--max-redirs', '3', '--connect-timeout', '6', '--max-time', '12',
+             '--proto-redir', '=https', '--location', '--max-redirs', '3', '--connect-timeout', '12', '--max-time', '60',
              '--max-filesize', '8388608', '--fail', '--silent', '--user-agent', USER_AGENT, '--output', output,
              '--write-out', '%{http_code} %{http_connect} %{ssl_verify_result} %{size_download}']
   command.concat(['--proxy', proxy]) if proxy
@@ -152,14 +155,14 @@ end
 def probe_singapore(bin, node, policy)
   with_outbound(bin, node, policy) do |proxy, log|
     report = IO.popen(['/usr/bin/curl', '-q', '--proxy', proxy, '--noproxy', '', '--proto', '=https',
-                      '--head', '--fail', '--silent', '--max-time', '8', '--output', '/dev/null', '--write-out',
-                      '%{http_code} %{time_total}', 'https://api.github.com/'], err: File::NULL, &:read)
+                      '--fail', '--silent', '--max-time', '15', '--output', '/dev/null', '--write-out',
+                      '%{http_code} %{time_total}', PROBE_URL], err: File::NULL, &:read)
     code = $?.exitstatus
     safe_report = report.match?(/\A\d{3} \d+\.\d+\z/) ? report : 'unknown'
     puts "Singapore node probe HTTP/seconds: #{safe_report}; curl exit #{code}"
     used_node = File.read(log).include?('using PROVIDER-PROBE')
     puts "Singapore node used by official process: #{used_node}"
-    code == 0 && report.start_with?('200 ') && used_node
+    code == 0 && report.start_with?('204 ') && used_node
   end
 end
 
@@ -240,6 +243,7 @@ def cli_config(profile, home, selected: nil)
   groups[index] = group.merge('default-selected' => selected,
                               'proxies' => [selected] + group.fetch('proxies').reject { |entry| entry == selected })
   config['proxy-groups'] = groups
+  ProxyRoute.load(home)&.attach(config)
   local = local_rules(home, 'reject.rules', 'REJECT') + local_rules(home, 'direct.rules', 'DIRECT')
   explicit = Array(config['rules']).reject { |rule| local.include?(rule) || replaced_rule?(rule) }
   name = group.fetch('name')
@@ -318,6 +322,23 @@ def install_profile(profile, bin, home, selected: nil, reload: false)
   end
 end
 
+def fetch_verified_profile(link, work, bin, policy)
+  first = fetch_profile(link, File.join(work, 'bootstrap.yaml'))
+  auth = verification_node(first)
+  raise IntakeError, '订阅未返回可用的订阅专用节点 02；现有配置未改动' unless auth
+
+  puts '通过订阅专用节点 02 更新同一个订阅。'
+  real = with_outbound(bin, auth, policy) do |proxy, _log|
+    fetch_profile(link, File.join(work, 'regional.yaml'), proxy)
+  end
+  real['dns'] = with_node_dns(real['dns'], policy) if policy
+  _, nodes = singapore_selection(real)
+  verified = nodes.find { |node| probe_singapore(bin, node, policy) }
+  raise IntakeError, '新加坡节点未通过实际 HTTPS 测试；现有配置未改动' unless verified
+
+  [real, verified.fetch('name')]
+end
+
 if $PROGRAM_NAME == __FILE__
   $stdout.sync = true
   File.umask(0o077)
@@ -332,22 +353,11 @@ if $PROGRAM_NAME == __FILE__
     uri = URI.parse(link)
     raise IntakeError, '订阅链接必须为 HTTPS' unless uri.scheme == 'https' && uri.host && !link.match?(/[\r\n]/)
     Dir.mktmpdir('subscription-refresh.', home) do |work|
-      first = fetch_profile(link, File.join(work, 'bootstrap.yaml'))
-      auth = verification_node(first)
-      raise IntakeError, '订阅未返回可用的订阅专用节点 02；现有配置未改动' unless auth
-      puts '通过订阅专用节点 02 更新同一个订阅。'
-      real = with_outbound(bin, auth) do |proxy, _log|
-        fetch_profile(link, File.join(work, 'regional.yaml'), proxy)
-      end
-      policy = node_dns(home)
-      real['dns'] = with_node_dns(real['dns'], policy) if policy
-      _, nodes = singapore_selection(real)
-      verified = nodes.find { |node| probe_singapore(bin, node, policy) }
-      raise IntakeError, '新加坡节点未通过实际 HTTPS 测试；现有配置未改动' unless verified
-      install_profile(real, bin, home, selected: verified.fetch('name'), reload: reload)
+      real, selected = fetch_verified_profile(link, work, bin, node_dns(home))
+      install_profile(real, bin, home, selected: selected, reload: reload)
     end
     puts(reload ? 'CLI 配置已更新并通过本机 Unix 套接字热加载。' : 'CLI 配置已更新。正在运行的 Mihomo 需重新加载。')
-  rescue IntakeError => e
+  rescue IntakeError, ProxyRoute::Error => e
     warn e.message
     exit 1
   rescue StandardError => e

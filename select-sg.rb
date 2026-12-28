@@ -8,8 +8,10 @@ class SingaporeSelection
   SG = /新加坡|新嘉坡|Singapore|🇸🇬|\bSG\b/i
   AUTH = /订阅专用节点|訂閱專用節點/
   BUILT_INS = %w[Direct Reject RejectDrop Compatible Pass Dns].freeze
-  WORKERS = 4
-  PROBE_QUERY = URI.encode_www_form(url: 'https://cp.cloudflare.com/generate_204', timeout: 4_000, expected: 204)
+  WORKERS = 6
+  SAMPLES = 5
+  MIN_SUCCESSES = 3
+  PROBE_QUERY = URI.encode_www_form(url: 'https://www.gstatic.com/generate_204', timeout: 8_000, expected: 204)
 
   def initialize(home)
     @home = home
@@ -52,8 +54,18 @@ class SingaporeSelection
         successes = []
         while (work = pending.pop)
           name, index = work
-          delay = measure(name)
-          successes << [delay, name == current ? 0 : 1, index, name] if delay
+          samples = []
+          SAMPLES.times do |attempt|
+            delay = measure(name)
+            samples << delay if delay
+            break if samples.size + SAMPLES - attempt - 1 < MIN_SUCCESSES
+          end
+          next if samples.size < MIN_SUCCESSES
+
+          samples.sort!
+          middle = samples.size / 2
+          median = (samples[(samples.size - 1) / 2] + samples[middle]) / 2.0
+          successes << [-samples.size, median, samples.last, name == current ? 0 : 1, index, name]
         end
         successes
       end
@@ -61,11 +73,11 @@ class SingaporeSelection
 
     fastest = results.min
     unless fastest
-      warn "SG: 0/#{candidates.size} tests succeeded; selection unchanged"
+      warn "SG: no node passed at least #{MIN_SUCCESSES}/#{SAMPLES} tests; selection unchanged"
       return false
     end
 
-    delay, _, index, name = fastest
+    count, delay, _, _, index, name = fastest
     if name != current && request(proxy_path(group_name), 204, put: { name: name }).nil?
       warn "SG: #{results.size}/#{candidates.size} tested, fastest #{delay} ms; update failed"
       return false
@@ -73,7 +85,7 @@ class SingaporeSelection
 
     # The ordinal identifies the node within the primary selector's SG candidates
     # without copying any subscription-controlled display label into the logs.
-    puts "SG: #{results.size}/#{candidates.size} tested; selected SG ##{index + 1} (#{delay} ms)"
+    puts "SG: #{results.size}/#{candidates.size} eligible; selected SG ##{index + 1} (#{-count}/#{SAMPLES}, median #{delay} ms)"
     true
   end
 
@@ -92,7 +104,7 @@ class SingaporeSelection
   end
 
   def request(path, expected_status, put: nil)
-    args = %W[-q --silent --noproxy * --unix-socket #{@socket} --max-time 5 --path-as-is --write-out \n%{http_code}]
+    args = %W[-q --silent --noproxy * --unix-socket #{@socket} --max-time 10 --path-as-is --write-out \n%{http_code}]
     args.concat(%w[--request PUT --header Content-Type:application/json --data-binary @-]) if put
     output, _, status = Open3.capture3('/usr/bin/curl', *args, "http://localhost#{path}", stdin_data: put ? JSON.generate(put) : '')
     return unless status.success?

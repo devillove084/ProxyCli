@@ -21,7 +21,7 @@ FileUtils.mkdir_p(AGENTS)
 abort 'The Mihomo state directory must be private (chmod 700) before installation.' unless (File.stat(STATE).mode & 0o077).zero?
 
 files = {}
-%w[refresh.rb select-sg.rb update.rb geo-update.rb run-job.rb proxy.zsh].each do |file|
+%w[refresh.rb select-sg.rb update.rb geo-update.rb run-job.rb route.rb proxy.zsh].each do |file|
   files[File.join(STATE, file)] = [File.binread(File.join(SOURCE, file)), 0o600]
 end
 

@@ -52,6 +52,29 @@ proxy_off
 
 Chrome 和使用 macOS 网络设置的应用，可以在**当前使用的网络服务**里将 Web（HTTP）、安全 Web（HTTPS）和 SOCKS 代理设为 `127.0.0.1:17890`。这是 macOS 的系统代理，不是 TUN；不遵循系统代理或环境变量的应用不一定经过 Mihomo。
 
+## 可选的本机备用代理
+
+如果已有本机 SOCKS5 服务，可以在 `~/.config/mihomo/fallback.yaml` 中填写它的端口和要切换的分组。以下示例假设服务监听 `127.0.0.1:1080`。请替换示例中的端口和分组名，只列出需要切换的 `select` 分组。
+
+```yaml
+port: 1080
+groups:
+  - 默认代理
+  - 海外服务
+```
+
+```sh
+cd "$HOME/.config/mihomo"
+/usr/bin/ruby refresh.rb --reload
+/usr/bin/ruby route.rb status
+/usr/bin/ruby route.rb fallback
+/usr/bin/ruby route.rb restore
+```
+
+刷新会把 `ProxyCli Fallback` 加到指定分组。切换前脚本验证本机 SOCKS5 服务支持免认证握手，并把原选择保存到 `fallback-state.json`。恢复时保留手动改过的分组，旧节点若已从订阅移除则使用该组第一个非备用选项。停用前先执行 `restore`，再移走 `fallback.yaml` 并重新刷新。未配置时不会添加备用代理。
+
+已有安装请先备份并比对本地改动，将 `route.rb`、`refresh.rb` 和 `select-sg.rb` 一起更新到 `~/.config/mihomo`。安装器会拒绝覆盖内容不同的脚本。
+
 ## 可选的企业 PAC 合并模式
 
 如果 Mac 已使用企业 PAC，请保留自动代理配置，跳过上面的手动系统代理设置。先完成 Mihomo 安装并确认代理可用，再按 [企业 PAC 部署、检查与回滚](system-pac/README.md) 操作。此模块独立安装，默认安装器不会启用它。
@@ -90,7 +113,7 @@ DOMAIN-SUFFIX,office.example.test,DIRECT
 edge.example.test: https://223.6.6.6/dns-query
 ```
 
-执行下方的 `refresh` 后，新加坡节点探测和正式配置都使用这条解析策略。Mihomo 保留节点域名，按 DNS 缓存有效期更新地址。普通网站的解析和企业 PAC 不变。删除该文件并重新刷新可恢复订阅的 DNS 设置。
+执行下方的 `refresh` 后，订阅验证、节点探测和正式配置都使用对应的域名策略。Mihomo 保留节点域名，按 DNS 缓存有效期更新地址。普通网站的解析和企业 PAC 不变。同一域名也可以配置多个 HTTPS 地址组成的 YAML 列表。移走该文件并重新刷新可恢复订阅的 DNS 设置。
 
 ## 手动维护
 
@@ -103,9 +126,9 @@ edge.example.test: https://223.6.6.6/dns-query
 /usr/bin/ruby "$HOME/.config/mihomo/run-job.rb" health
 ```
 
-- **订阅**：经节点 02 更新、测通新加坡节点并校验配置后才热加载；失败不覆盖当前工作配置。
+- **订阅**：每次下载的连接超时为 12 秒，总超时为 60 秒。经节点 02 更新并验证新加坡节点能返回 HTTP 204 后才校验配置和热加载。
 - **GeoSite / GeoIP**：从同一官方发布获取 `geosite.dat` 和 `country.mmdb`，核对大小和 SHA-256，用暂存数据校验现有规则后才替换并重启。内容相同不重启；新数据未通过启动或连通性检查时恢复旧库。
-- **新加坡选线**：测速并选择本次延迟最低的可用节点；全部失败时保留当前选择。
+- **新加坡选线**每条线路最多测 5 次，至少成功 3 次才参与排名。优先选成功次数多的线路，再比较延迟中位数和最高延迟。没有合格线路时保留当前选择。
 - **健康检查**：检查核心进程；发现重启或上次失败时检查本机控制器和代理 HTTPS。
 - **通知**：通过 `run-job.rb` 执行时，只通知失败或内核等待系统批准；成功不提醒，同一健康故障不重复提醒。
 
@@ -134,6 +157,15 @@ curl -q --noproxy '*' --unix-socket "$HOME/.config/mihomo/mihomo.sock" \
   http://localhost/version
 curl -q --proxy http://127.0.0.1:17890 --noproxy '' --head --fail \
   https://api.github.com/
+```
+
+## 离线测试
+
+在仓库根目录运行以下命令。测试使用临时目录和模拟数据，不修改正在运行的代理。
+
+```sh
+/usr/bin/ruby test_proxy.rb
+(cd system-pac && python3 -B -m unittest test_pac)
 ```
 
 ## 排查与隐私
